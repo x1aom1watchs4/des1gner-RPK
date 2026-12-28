@@ -39,9 +39,22 @@ jobs:
           set -euo pipefail
           test -n "$APK_CERTIFICATE_PEM" || { echo "Missing RPK_CERTIFICATE_PEM in release-signing environment"; exit 1; }
           test -n "$APK_PRIVATE_KEY_PEM" || { echo "Missing RPK_PRIVATE_KEY_PEM in release-signing environment"; exit 1; }
-          printf '%s\\n' "$APK_CERTIFICATE_PEM" > "$RUNNER_TEMP/certificate.pem"
-          printf '%s\\n' "$APK_PRIVATE_KEY_PEM" > "$RUNNER_TEMP/private-key.pem"
+          printf '%s\n' "$APK_CERTIFICATE_PEM" > "$RUNNER_TEMP/certificate.pem"
+          printf '%s\n' "$APK_PRIVATE_KEY_PEM" > "$RUNNER_TEMP/private-key.pem"
           chmod 600 "$RUNNER_TEMP/certificate.pem" "$RUNNER_TEMP/private-key.pem"
+
+          # Validate both PEM files without printing their contents.
+          openssl x509 -in "$RUNNER_TEMP/certificate.pem" -noout
+          openssl pkey -in "$RUNNER_TEMP/private-key.pem" -noout
+          openssl x509 -in "$RUNNER_TEMP/certificate.pem" -pubkey -noout \
+            | openssl pkey -pubin -outform DER > "$RUNNER_TEMP/cert-public.der"
+          openssl pkey -in "$RUNNER_TEMP/private-key.pem" -pubout -outform DER \
+            > "$RUNNER_TEMP/key-public.der"
+          cmp -s "$RUNNER_TEMP/cert-public.der" "$RUNNER_TEMP/key-public.der" || {
+            echo "The certificate and private key do not form a matching pair"
+            exit 1
+          }
+          rm -f "$RUNNER_TEMP/cert-public.der" "$RUNNER_TEMP/key-public.der"
 
           UNSIGNED_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
           test -f "$UNSIGNED_APK" || { echo "Unsigned release APK not found"; exit 1; }
