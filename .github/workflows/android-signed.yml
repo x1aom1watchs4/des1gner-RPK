@@ -1,4 +1,4 @@
-name: Build and sign Android APK (PEM)
+name: Build and sign Android APK (temporary PKCS12)
 
 on:
   push:
@@ -31,30 +31,57 @@ jobs:
       - name: Build unsigned release APK
         run: gradle assembleRelease
 
-      - name: Sign APK with the existing PEM certificate
+      - name: Convert PEM to temporary PKCS12 and sign APK
         env:
           APK_CERTIFICATE_PEM: ${{ secrets.RPK_CERTIFICATE_PEM }}
           APK_PRIVATE_KEY_PEM: ${{ secrets.RPK_PRIVATE_KEY_PEM }}
         run: |
           set -euo pipefail
+          TMP="$RUNNER_TEMP/apk-signing"
+          mkdir -m 700 "$TMP"
+          cleanup() {
+            rm -rf "$TMP"
+          }
+          trap cleanup EXIT
+
           test -n "$APK_CERTIFICATE_PEM" || { echo "Missing RPK_CERTIFICATE_PEM in release-signing environment"; exit 1; }
           test -n "$APK_PRIVATE_KEY_PEM" || { echo "Missing RPK_PRIVATE_KEY_PEM in release-signing environment"; exit 1; }
-          printf '%s\n' "$APK_CERTIFICATE_PEM" > "$RUNNER_TEMP/certificate.pem"
-          printf '%s\n' "$APK_PRIVATE_KEY_PEM" > "$RUNNER_TEMP/private-key.pem"
-          chmod 600 "$RUNNER_TEMP/certificate.pem" "$RUNNER_TEMP/private-key.pem"
 
-          # Validate both PEM files without printing their contents.
-          openssl x509 -in "$RUNNER_TEMP/certificate.pem" -noout
-          openssl pkey -in "$RUNNER_TEMP/private-key.pem" -noout
-          openssl x509 -in "$RUNNER_TEMP/certificate.pem" -pubkey -noout \
-            | openssl pkey -pubin -outform DER > "$RUNNER_TEMP/cert-public.der"
-          openssl pkey -in "$RUNNER_TEMP/private-key.pem" -pubout -outform DER \
-            > "$RUNNER_TEMP/key-public.der"
-          cmp -s "$RUNNER_TEMP/cert-public.der" "$RUNNER_TEMP/key-public.der" || {
+          printf '%s\n' "$APK_CERTIFICATE_PEM" > "$TMP/certificate.pem"
+          printf '%s\n' "$APK_PRIVATE_KEY_PEM" > "$TMP/private-key.pem"
+          chmod 600 "$TMP/certificate.pem" "$TMP/private-key.pem"
+          unset APK_CERTIFICATE_PEM APK_PRIVATE_KEY_PEM
+
+          # Validate PEM inputs and ensure that the certificate matches the private key.
+          openssl x509 -in "$TMP/certificate.pem" -noout
+          openssl pkey -in "$TMP/private-key.pem" -noout
+          openssl x509 -in "$TMP/certificate.pem" -pubkey -noout \
+            | openssl pkey -pubin -outform DER > "$TMP/cert-public.der"
+          openssl pkey -in "$TMP/private-key.pem" -pubout -outform DER \
+            > "$TMP/key-public.der"
+          cmp -s "$TMP/cert-public.der" "$TMP/key-public.der" || {
             echo "The certificate and private key do not form a matching pair"
             exit 1
           }
-          rm -f "$RUNNER_TEMP/cert-public.der" "$RUNNER_TEMP/key-public.der"
+          rm -f "$TMP/cert-public.der" "$TMP/key-public.der"
+
+          # Create an ephemeral password and PKCS#12 container; never upload or print either.
+          openssl rand -hex 32 > "$TMP/p12-password"
+          chmod 600 "$TMP/p12-password"
+          openssl pkcs12 -export \
+            -in "$TMP/certificate.pem" \
+            -inkey "$TMP/private-key.pem" \
+            -out "$TMP/signing.p12" \
+            -name "RPK Builder temporary APK signer" \
+            -passout "file:$TMP/p12-password"
+
+          # Extract the key/certificate for apksigner. PKCS#12 is a transport container;
+          # apksigner still needs a supported private-key algorithm and X.509 certificate.
+          openssl pkcs12 -in "$TMP/signing.p12" -nocerts -nodes \
+            -passin "file:$TMP/p12-password" -out "$TMP/apk-key.pem"
+          openssl pkcs12 -in "$TMP/signing.p12" -clcerts -nokeys \
+            -passin "file:$TMP/p12-password" -out "$TMP/apk-certificate.pem"
+          chmod 600 "$TMP/signing.p12" "$TMP/apk-key.pem" "$TMP/apk-certificate.pem"
 
           UNSIGNED_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
           test -f "$UNSIGNED_APK" || { echo "Unsigned release APK not found"; exit 1; }
@@ -63,15 +90,13 @@ jobs:
           test -x "$BUILD_TOOLS/zipalign" || { echo "zipalign not found"; exit 1; }
           test -x "$BUILD_TOOLS/apksigner" || { echo "apksigner not found"; exit 1; }
 
-          "$BUILD_TOOLS/zipalign" -f -v 4 "$UNSIGNED_APK" "$RUNNER_TEMP/aligned.apk"
+          "$BUILD_TOOLS/zipalign" -f -v 4 "$UNSIGNED_APK" "$TMP/aligned.apk"
           "$BUILD_TOOLS/apksigner" sign \
-            --key "$RUNNER_TEMP/private-key.pem" \
-            --cert "$RUNNER_TEMP/certificate.pem" \
+            --key "$TMP/apk-key.pem" \
+            --cert "$TMP/apk-certificate.pem" \
             --out app/build/outputs/apk/release/RPK-Builder-release-signed.apk \
-            "$RUNNER_TEMP/aligned.apk"
+            "$TMP/aligned.apk"
           "$BUILD_TOOLS/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/RPK-Builder-release-signed.apk
-
-          rm -f "$RUNNER_TEMP/certificate.pem" "$RUNNER_TEMP/private-key.pem"
 
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
