@@ -54,6 +54,7 @@ private fun BuilderScreen() {
     var showPrivateKey by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Выберите ZIP-проект для локальной сборки.") }
     var runtimeStatus by remember { mutableStateOf("Node.js Mobile runtime ещё не проверен.") }
+    var runtimeProbeStarted by remember { mutableStateOf(false) }
     val zipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             selectedZipUri = uri
@@ -198,19 +199,23 @@ private fun BuilderScreen() {
 
             Button(
                 onClick = {
-                    runtimeStatus = "Запускается встроенный Node.js Mobile..."
-                    NodeMobileRuntime.runProbe(context) { result ->
-                        Handler(Looper.getMainLooper()).post {
-                            runtimeStatus = result.fold(
-                                onSuccess = { "Node.js Mobile работает. Следующий этап — проверить AIoT-toolkit 2.0.5." },
-                                onFailure = { "Ошибка Node.js Mobile: ${it.message ?: "неизвестная ошибка"}" }
-                            )
+                    if (!runtimeProbeStarted) {
+                        runtimeProbeStarted = true
+                        runtimeStatus = "Запускается встроенный Node.js Mobile. Проверка выполняется один раз за запуск приложения."
+                        NodeMobileRuntime.runProbe(context) { result ->
+                            Handler(Looper.getMainLooper()).post {
+                                runtimeStatus = result.fold(
+                                    onSuccess = { "Node.js Mobile работает. Следующий этап — проверить AIoT-toolkit 2.0.5." },
+                                    onFailure = { "Ошибка Node.js Mobile: ${it.message ?: "неизвестная ошибка"}. Перезапустите приложение, чтобы повторить проверку." }
+                                )
+                            }
                         }
                     }
                 },
+                enabled = !runtimeProbeStarted,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Проверить локальный Node.js")
+                Text(if (runtimeProbeStarted) "Node.js уже запускался" else "Проверить локальный Node.js")
             }
             Text(runtimeStatus, style = MaterialTheme.typography.bodySmall)
 
