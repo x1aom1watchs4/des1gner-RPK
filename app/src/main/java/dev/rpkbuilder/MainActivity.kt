@@ -4,8 +4,11 @@ import android.content.Intent
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -48,12 +51,26 @@ private fun RpkBuilderTheme(content: @Composable () -> Unit) {
 private fun BuilderScreen() {
     val context = LocalContext.current
     var projectUrl by remember { mutableStateOf("") }
+    var selectedZipUri by remember { mutableStateOf<Uri?>(null) }
+    var selectedZipName by remember { mutableStateOf<String?>(null) }
     var mode by remember { mutableStateOf("Debug") }
     var certificatePem by remember { mutableStateOf("") }
     var privateKeyPem by remember { mutableStateOf("") }
     var showPrivateKey by remember { mutableStateOf(false) }
     var status by remember {
         mutableStateOf("Укажите ZIP-проект и параметры сборки.")
+    }
+    val zipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            selectedZipUri = uri
+            selectedZipName = runCatching {
+                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0) else null
+                    }
+            }.getOrNull() ?: "Выбранный ZIP-файл"
+            status = "Выбран архив: $selectedZipName. Для передачи архива в удалённую сборку ещё требуется загрузка."
+        }
     }
     val parsedProjectUrl = runCatching { Uri.parse(projectUrl.trim()) }.getOrNull()
     val validUrl = parsedProjectUrl?.scheme == "https" &&
@@ -97,6 +114,21 @@ private fun BuilderScreen() {
                 Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(Icons.Default.Archive, null, tint = MaterialTheme.colorScheme.primary)
                     Text("ZIP-проект", style = MaterialTheme.typography.titleLarge)
+                    OutlinedButton(
+                        onClick = { zipPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Archive, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Выбрать ZIP-файл с телефона")
+                    }
+                    if (selectedZipName != null) {
+                        Text("Выбран: $selectedZipName", style = MaterialTheme.typography.bodyMedium)
+                        TextButton(onClick = {
+                            selectedZipUri = null
+                            selectedZipName = null
+                        }) { Text("Убрать выбранный файл") }
+                    }
                     OutlinedTextField(
                         value = projectUrl,
                         onValueChange = { projectUrl = it },
@@ -106,7 +138,7 @@ private fun BuilderScreen() {
                         singleLine = true
                     )
                     Text(
-                        "Архив должен содержать package.json и src/manifest.json. Локальный выбор ZIP пока не подключён.",
+                        "Архив должен содержать package.json и src/manifest.json. Выбор ZIP работает, но передача выбранного файла в GitHub Actions пока не подключена; удалённая сборка по-прежнему принимает HTTPS-ссылку.",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
@@ -185,7 +217,7 @@ private fun BuilderScreen() {
                 onClick = {
                     val clipboard = context.getSystemService(ClipboardManager::class.java)
                     clipboard.setPrimaryClip(ClipData.newPlainText("ZIP URL", projectUrl.trim()))
-                    status = "Ссылка на ZIP скопирована. Откройте GitHub Actions и запустите workflow в режиме $mode. Введённые PEM-поля пока не передаются в workflow."
+                    status = "Ссылка на ZIP скопирована. Откройте GitHub Actions и запустите workflow в режиме $mode. Выбранный локальный ZIP и PEM-поля пока не передаются в workflow."
                     Toast.makeText(context, "Ссылка на ZIP скопирована", Toast.LENGTH_SHORT).show()
                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ACTIONS_URL)))
                 },
