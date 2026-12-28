@@ -1,0 +1,123 @@
+name: Build Xiaomi Vela RPK
+
+on:
+  workflow_dispatch:
+    inputs:
+      project_url:
+        description: "Direct HTTPS URL to a ZIP containing a Xiaomi Vela JS project"
+        required: true
+        type: string
+      mode:
+        description: "Build mode"
+        required: true
+        type: choice
+        options:
+          - debug
+          - release
+        default: debug
+
+permissions:
+  contents: read
+
+jobs:
+  build-rpk:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.mode == 'release' && 'release-signing' || 'rpk-debug' }}
+    timeout-minutes: 20
+    steps:
+      - name: Checkout builder
+        uses: actions/checkout@v4
+
+      - name: Validate source URL
+        env:
+          PROJECT_URL: ${{ inputs.project_url }}
+        run: |
+          python - <<'PY'
+          import os
+          from urllib.parse import urlparse
+          url = os.environ["PROJECT_URL"].strip()
+          parsed = urlparse(url)
+          if parsed.scheme != "https" or not parsed.netloc:
+              raise SystemExit("Only direct HTTPS ZIP URLs are accepted.")
+          if parsed.username or parsed.password:
+              raise SystemExit("URLs containing embedded credentials are not accepted.")
+          PY
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: ""
+
+      - name: Download project ZIP
+        env:
+          PROJECT_URL: ${{ inputs.project_url }}
+        run: |
+          curl --fail --location --silent --show-error \
+            --max-time 180 --max-filesize 104857600 \
+            "$PROJECT_URL" -o "$RUNNER_TEMP/vela-project.zip"
+
+      - name: Safely extract and validate project
+        run: |
+          python scripts/prepare_project.py \
+            "$RUNNER_TEMP/vela-project.zip" \
+            "$RUNNER_TEMP/vela-project"
+
+      - name: Install project dependencies
+        working-directory: ${{ runner.temp }}/vela-project
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --no-audit --no-fund
+          else
+            npm install --no-audit --no-fund
+          fi
+
+      - name: Install Xiaomi AIoT-toolkit 2.0.5
+        run: npm install --global aiot-toolkit@2.0.5
+
+      - name: Configure release signing files
+        if: inputs.mode == 'release'
+        working-directory: ${{ runner.temp }}/vela-project
+        env:
+          RPK_CERTIFICATE_PEM: ${{ secrets.RPK_CERTIFICATE_PEM }}
+          RPK_PRIVATE_KEY_PEM: ${{ secrets.RPK_PRIVATE_KEY_PEM }}
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          cert = os.environ.get("RPK_CERTIFICATE_PEM", "")
+          key = os.environ.get("RPK_PRIVATE_KEY_PEM", "")
+          if "BEGIN CERTIFICATE" not in cert:
+              raise SystemExit("Missing or invalid RPK_CERTIFICATE_PEM environment secret.")
+          if "PRIVATE KEY" not in key or "BEGIN" not in key:
+              raise SystemExit("Missing or invalid RPK_PRIVATE_KEY_PEM environment secret.")
+          sign = Path("sign")
+          sign.mkdir(exist_ok=True)
+          (sign / "certificate.pem").write_text(cert.strip() + "\\n", encoding="utf-8")
+          (sign / "private.pem").write_text(key.strip() + "\\n", encoding="utf-8")
+          (sign / "private.pem").chmod(0o600)
+          PY
+
+      - name: Build Debug RPK
+        if: inputs.mode == 'debug'
+        working-directory: ${{ runner.temp }}/vela-project
+        run: aiot build
+
+      - name: Build Release RPK
+        if: inputs.mode == 'release'
+        working-directory: ${{ runner.temp }}/vela-project
+        run: aiot release
+
+      - name: Verify RPK output
+        working-directory: ${{ runner.temp }}/vela-project
+        run: |
+          find dist -type f -name '*.rpk' -print -quit | grep -q .
+          echo "RPK package generated successfully."
+
+      - name: Upload RPK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rpk-${{ inputs.mode }}-${{ github.run_number }}
+          path: ${{ runner.temp }}/vela-project/dist/**/*.rpk
+          if-no-files-found: error
+          retention-days: 7
