@@ -11,3 +11,6 @@ sign/
 local.properties
 .idea/
 .DS_Store
+
+# Downloaded Node.js Mobile SDK (recreated by Gradle)
+app/node-mobile/
