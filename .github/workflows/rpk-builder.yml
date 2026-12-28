@@ -92,8 +92,8 @@ jobs:
               raise SystemExit("Missing or invalid RPK_PRIVATE_KEY_PEM environment secret.")
           sign = Path("sign")
           sign.mkdir(exist_ok=True)
-          (sign / "certificate.pem").write_text(cert.strip() + "\\n", encoding="utf-8")
-          (sign / "private.pem").write_text(key.strip() + "\\n", encoding="utf-8")
+          (sign / "certificate.pem").write_text(cert.strip() + "\n", encoding="utf-8")
+          (sign / "private.pem").write_text(key.strip() + "\n", encoding="utf-8")
           (sign / "private.pem").chmod(0o600)
           PY
 
