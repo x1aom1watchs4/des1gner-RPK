@@ -55,8 +55,11 @@ private fun BuilderScreen() {
     var status by remember { mutableStateOf("Выберите ZIP-проект для локальной сборки.") }
     var runtimeStatus by remember { mutableStateOf("Node.js Mobile runtime ещё не проверен.") }
     var runtimeProbeStarted by remember { mutableStateOf(false) }
+    var workspaceBusy by remember { mutableStateOf(false) }
+    var workspaceStatus by remember { mutableStateOf("Проект ещё не подготовлен.") }
     val zipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             selectedZipUri = uri
             selectedZipName = runCatching {
                 context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
@@ -196,6 +199,40 @@ private fun BuilderScreen() {
                     )
                 }
             }
+
+            Button(
+                onClick = {
+                    val archive = selectedZipUri
+                    if (archive == null) {
+                        workspaceStatus = "Сначала выберите ZIP-проект."
+                    } else if (!workspaceBusy) {
+                        workspaceBusy = true
+                        workspaceStatus = "Проверка архива и копирование в защищённую папку приложения..."
+                        Thread {
+                            val result = runCatching {
+                                ProjectWorkspace.prepare(context, archive, mode, certificatePem, privateKeyPem)
+                            }
+                            Handler(Looper.getMainLooper()).post {
+                                workspaceBusy = false
+                                workspaceStatus = result.fold(
+                                    onSuccess = { info ->
+                                        val signing = info.signingDir?.relativeTo(info.projectDir)?.path
+                                        "Проект подготовлен локально: ${info.projectDir.name}. " +
+                                            if (signing != null) "PEM-файлы помещены в $signing."
+                                            else "Файлы подписи не добавлялись."
+                                    },
+                                    onFailure = { "Не удалось подготовить проект: ${it.message ?: "ошибка"}" }
+                                )
+                            }
+                        }.apply { name = "rpk-project-prepare"; start() }
+                    }
+                },
+                enabled = !workspaceBusy,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (workspaceBusy) "Подготовка проекта..." else "Подготовить проект локально")
+            }
+            Text(workspaceStatus, style = MaterialTheme.typography.bodySmall)
 
             Button(
                 onClick = {
