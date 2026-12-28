@@ -39,9 +39,9 @@ internal object ProjectWorkspace {
                         val entry = zip.nextEntry ?: break
                         entries++
                         require(entries <= MAX_ENTRIES) { "В архиве слишком много файлов." }
-                        val name = entry.name.replace('\\\\', '/')
+                        val name = entry.name.replace('\\', '/')
                         require(name.isNotBlank() && !name.startsWith("/") &&
-                            name.split('/').none { it == ".." || it.isEmpty() && name != "/" }) {
+                            name.split('/').none { it == ".." }) {
                             "В архиве найден небезопасный путь: $name"
                         }
                         val target = File(staging, name).canonicalFile
