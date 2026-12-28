@@ -1,0 +1,23 @@
+name: Inspect Xiaomi AIoT-toolkit package
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/inspect-aiot.yml"
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Inspect exact toolkit package metadata and archive
+        run: |
+          npm view aiot-toolkit@2.0.5 version bin main exports dependencies --json
+          npm pack aiot-toolkit@2.0.5 --json > pack.json
+          cat pack.json
+          TARBALL=$(node -p "require('./pack.json')[0].filename")
+          tar -tzf "$TARBALL" | head -250
