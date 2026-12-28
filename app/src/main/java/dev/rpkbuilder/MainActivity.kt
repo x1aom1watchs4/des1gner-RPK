@@ -1,6 +1,8 @@
 package dev.rpkbuilder
 
 import android.content.Intent
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -17,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import android.widget.Toast
 
 private const val ACTIONS_URL =
     "https://github.com/x1aom1watchs4/des1gner-RPK/actions/workflows/rpk-builder.yml"
@@ -120,7 +123,10 @@ private fun BuilderScreen() {
 
             Button(
                 onClick = {
-                    status = "Откройте Build Xiaomi Vela RPK → Run workflow, вставьте ZIP URL и выберите режим $mode. По завершении скачайте RPK из Artifacts."
+                    val clipboard = context.getSystemService(ClipboardManager::class.java)
+                    clipboard.setPrimaryClip(ClipData.newPlainText("ZIP URL", projectUrl.trim()))
+                    status = "Ссылка на ZIP скопирована. В GitHub Actions выберите режим $mode, вставьте ссылку и запустите workflow."
+                    Toast.makeText(context, "Ссылка на ZIP скопирована", Toast.LENGTH_SHORT).show()
                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ACTIONS_URL)))
                 },
                 enabled = validUrl,
