@@ -2,6 +2,7 @@ package dev.rpkbuilder
 
 import android.content.Context
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Embedded Node.js Mobile bridge.
@@ -14,8 +15,13 @@ internal object NodeMobileRuntime {
     }
 
     private external fun startNode(arguments: Array<String>): Int
+    private val started = AtomicBoolean(false)
 
     fun runProbe(context: Context, onResult: (Result<Unit>) -> Unit) {
+        if (!started.compareAndSet(false, true)) {
+            onResult(Result.failure(IllegalStateException("Node.js runtime can only be started once per app process.")))
+            return
+        }
         val script = File(context.filesDir, "node-probe.js")
         context.assets.open("node-probe.js").use { input ->
             script.outputStream().use { output -> input.copyTo(output) }
