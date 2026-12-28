@@ -1,11 +1,10 @@
 package dev.rpkbuilder
 
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -15,9 +14,12 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+
+private const val ACTIONS_URL =
+    "https://github.com/x1aom1watchs4/des1gner-RPK/actions/workflows/rpk-builder.yml"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,28 +41,14 @@ private fun RpkBuilderTheme(content: @Composable () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BuilderScreen() {
-    var projectUri by remember { mutableStateOf<Uri?>(null) }
-    var projectName by remember { mutableStateOf("Проект не выбран") }
+    val context = LocalContext.current
+    var projectUrl by remember { mutableStateOf("") }
     var mode by remember { mutableStateOf("Debug") }
-    var certificateUri by remember { mutableStateOf<Uri?>(null) }
-    var keyUri by remember { mutableStateOf<Uri?>(null) }
-    var status by remember { mutableStateOf("Выберите ZIP-проект для начала работы.") }
-
-    val zipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            projectUri = uri
-            projectName = uri.lastPathSegment ?: "ZIP-проект выбран"
-            status = "Архив выбран. Проверка структуры и сборка появятся в следующем этапе."
-        }
+    var status by remember {
+        mutableStateOf("Укажите прямую HTTPS-ссылку на ZIP с проектом Xiaomi Vela JS.")
     }
-    val certPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
-        certificateUri = it
-        if (it != null) status = "Сертификат выбран локально."
-    }
-    val keyPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
-        keyUri = it
-        if (it != null) status = "Ключ выбран локально. Он не загружается в репозиторий."
-    }
+    val validUrl = projectUrl.trim().startsWith("https://") &&
+        projectUrl.trim().endsWith(".zip", ignoreCase = true)
 
     Scaffold(
         topBar = {
@@ -68,7 +56,7 @@ private fun BuilderScreen() {
                 title = {
                     Column {
                         Text("RPK Builder")
-                        Text("Material You · ранняя версия", style = MaterialTheme.typography.labelSmall)
+                        Text("Material You · AIoT-toolkit 2.0.5", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             )
@@ -86,16 +74,27 @@ private fun BuilderScreen() {
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text("Соберите свой RPK", style = MaterialTheme.typography.headlineMedium)
-            Text("Импорт проекта часов Xiaomi и выбор режима сборки.", style = MaterialTheme.typography.bodyMedium)
+            Text(
+                "Сборка выполняется в GitHub Actions с помощью официального Xiaomi AIoT-toolkit.",
+                style = MaterialTheme.typography.bodyMedium
+            )
 
             ElevatedCard {
                 Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(Icons.Default.Archive, null, tint = MaterialTheme.colorScheme.primary)
                     Text("ZIP-проект", style = MaterialTheme.typography.titleLarge)
-                    Text(projectName, style = MaterialTheme.typography.bodyMedium)
-                    Button(onClick = { zipPicker.launch(arrayOf("application/zip", "application/octet-stream")) }) {
-                        Text("Выбрать ZIP")
-                    }
+                    OutlinedTextField(
+                        value = projectUrl,
+                        onValueChange = { projectUrl = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Прямая HTTPS-ссылка на ZIP") },
+                        placeholder = { Text("https://example.com/project.zip") },
+                        singleLine = true
+                    )
+                    Text(
+                        "Архив должен содержать package.json и src/manifest.json. Сейчас Actions принимает ZIP по ссылке, а не загружает локальный файл с телефона.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
             }
 
@@ -111,30 +110,32 @@ private fun BuilderScreen() {
                             ) { Text(value) }
                         }
                     }
-                    if (mode == "Release") {
-                        Text("Файлы подписи выбираются с устройства. Не вставляйте ключи в публичные репозитории или логи Actions.", style = MaterialTheme.typography.bodySmall)
-                        OutlinedButton(onClick = { certPicker.launch(arrayOf("application/x-pem-file", "text/plain", "*/*")) }, modifier = Modifier.fillMaxWidth()) {
-                            Text(if (certificateUri == null) "Выбрать сертификат PEM" else "Сертификат выбран")
-                        }
-                        OutlinedButton(onClick = { keyPicker.launch(arrayOf("application/x-pem-file", "text/plain", "*/*")) }, modifier = Modifier.fillMaxWidth()) {
-                            Text(if (keyUri == null) "Выбрать приватный ключ PEM" else "Приватный ключ выбран")
-                        }
-                    }
+                    Text(
+                        if (mode == "Debug") "Debug запускает aiot build."
+                        else "Release запускает aiot release. Для подписи администратор репозитория должен добавить PEM как защищённые GitHub Environment Secrets.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
             }
 
             Button(
-                onClick = { status = "Интерфейс готов. Реальный backend сборки RPK ещё не подключён." },
-                enabled = projectUri != null && (mode == "Debug" || (certificateUri != null && keyUri != null)),
+                onClick = {
+                    status = "Откройте Build Xiaomi Vela RPK → Run workflow, вставьте ZIP URL и выберите режим $mode. По завершении скачайте RPK из Artifacts."
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ACTIONS_URL)))
+                },
+                enabled = validUrl,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Подготовить сборку")
+                Text("Открыть GitHub Actions")
             }
 
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
                 Text(status, modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
             }
-            Text("Поддержка устройств будет определяться по формату проекта. Не все поколения Mi Band и Redmi Watch используют один формат RPK.", style = MaterialTheme.typography.bodySmall)
+            Text(
+                "AIoT-toolkit собирает Xiaomi Vela JS-приложения. Это не универсальный формат для всех поколений Mi Band и Redmi Watch. Запускайте Release только для доверенных исходников.",
+                style = MaterialTheme.typography.bodySmall
+            )
         }
     }
 }
