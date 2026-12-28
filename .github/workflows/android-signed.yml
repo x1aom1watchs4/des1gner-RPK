@@ -1,9 +1,9 @@
-name: Build and sign Android APK (temporary PKCS12)
+name: Build and sign Android APK (PEM via temporary PKCS12)
 
 on:
+  workflow_dispatch:
   push:
     branches: [ main, master ]
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -12,7 +12,7 @@ jobs:
   build-and-sign:
     runs-on: ubuntu-latest
     environment: release-signing
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -28,80 +28,72 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Build unsigned release APK
-        run: gradle assembleRelease
-
-      - name: Convert PEM to temporary PKCS12 and sign APK
+      - name: Create temporary PKCS12 and build signed Release APK
         env:
-          APK_CERTIFICATE_PEM: ${{ secrets.RPK_CERTIFICATE_PEM }}
-          APK_PRIVATE_KEY_PEM: ${{ secrets.RPK_PRIVATE_KEY_PEM }}
+          RPK_CERTIFICATE_PEM: ${{ secrets.RPK_CERTIFICATE_PEM }}
+          RPK_PRIVATE_KEY_PEM: ${{ secrets.RPK_PRIVATE_KEY_PEM }}
         run: |
           set -euo pipefail
-          TMP="$RUNNER_TEMP/apk-signing"
+          TMP="$RUNNER_TEMP/rpk-android-signing"
           mkdir -m 700 "$TMP"
           cleanup() {
             rm -rf "$TMP"
           }
           trap cleanup EXIT
 
-          test -n "$APK_CERTIFICATE_PEM" || { echo "Missing RPK_CERTIFICATE_PEM in release-signing environment"; exit 1; }
-          test -n "$APK_PRIVATE_KEY_PEM" || { echo "Missing RPK_PRIVATE_KEY_PEM in release-signing environment"; exit 1; }
+          test -n "$RPK_CERTIFICATE_PEM" || { echo "Missing RPK_CERTIFICATE_PEM in release-signing environment"; exit 1; }
+          test -n "$RPK_PRIVATE_KEY_PEM" || { echo "Missing RPK_PRIVATE_KEY_PEM in release-signing environment"; exit 1; }
 
-          printf '%s\n' "$APK_CERTIFICATE_PEM" > "$TMP/certificate.pem"
-          printf '%s\n' "$APK_PRIVATE_KEY_PEM" > "$TMP/private-key.pem"
+          printf '%s\\n' "$RPK_CERTIFICATE_PEM" > "$TMP/certificate.pem"
+          printf '%s\\n' "$RPK_PRIVATE_KEY_PEM" > "$TMP/private-key.pem"
           chmod 600 "$TMP/certificate.pem" "$TMP/private-key.pem"
-          unset APK_CERTIFICATE_PEM APK_PRIVATE_KEY_PEM
+          unset RPK_CERTIFICATE_PEM RPK_PRIVATE_KEY_PEM
 
-          # Validate PEM inputs and ensure that the certificate matches the private key.
+          # Validate both PEM files and ensure the public keys match.
           openssl x509 -in "$TMP/certificate.pem" -noout
           openssl pkey -in "$TMP/private-key.pem" -noout
-          openssl x509 -in "$TMP/certificate.pem" -pubkey -noout \
+          openssl x509 -in "$TMP/certificate.pem" -pubkey -noout \\
             | openssl pkey -pubin -outform DER > "$TMP/cert-public.der"
-          openssl pkey -in "$TMP/private-key.pem" -pubout -outform DER \
+          openssl pkey -in "$TMP/private-key.pem" -pubout -outform DER \\
             > "$TMP/key-public.der"
           cmp -s "$TMP/cert-public.der" "$TMP/key-public.der" || {
-            echo "The certificate and private key do not form a matching pair"
+            echo "Certificate and private key do not match"
             exit 1
           }
           rm -f "$TMP/cert-public.der" "$TMP/key-public.der"
 
-          # Create an ephemeral password and PKCS#12 container; never upload or print either.
-          openssl rand -hex 32 > "$TMP/p12-password"
-          chmod 600 "$TMP/p12-password"
-          openssl pkcs12 -export \
-            -in "$TMP/certificate.pem" \
-            -inkey "$TMP/private-key.pem" \
-            -out "$TMP/signing.p12" \
-            -name "RPK Builder temporary APK signer" \
-            -passout "file:$TMP/p12-password"
+          # Ephemeral PKCS12, following the proven Gradle signing flow in Gemitron-ai.
+          openssl rand -hex 32 > "$TMP/store-password"
+          chmod 600 "$TMP/store-password"
+          openssl pkcs12 -export \\
+            -in "$TMP/certificate.pem" \\
+            -inkey "$TMP/private-key.pem" \\
+            -name rpkbuilder \\
+            -out "$TMP/android-signing.p12" \\
+            -passout "file:$TMP/store-password"
+          chmod 600 "$TMP/android-signing.p12"
 
-          # Extract the key/certificate for apksigner. PKCS#12 is a transport container;
-          # apksigner still needs a supported private-key algorithm and X.509 certificate.
-          openssl pkcs12 -in "$TMP/signing.p12" -nocerts -nodes \
-            -passin "file:$TMP/p12-password" -out "$TMP/apk-key.pem"
-          openssl pkcs12 -in "$TMP/signing.p12" -clcerts -nokeys \
-            -passin "file:$TMP/p12-password" -out "$TMP/apk-certificate.pem"
-          chmod 600 "$TMP/signing.p12" "$TMP/apk-key.pem" "$TMP/apk-certificate.pem"
+          {
+            echo "ANDROID_SIGNING_STORE_FILE=$TMP/android-signing.p12"
+            echo "ANDROID_SIGNING_STORE_PASSWORD=$(cat "$TMP/store-password")"
+            echo "ANDROID_SIGNING_KEY_PASSWORD=$(cat "$TMP/store-password")"
+            echo "ANDROID_SIGNING_KEY_ALIAS=rpkbuilder"
+          } >> "$GITHUB_ENV"
 
-          UNSIGNED_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
-          test -f "$UNSIGNED_APK" || { echo "Unsigned release APK not found"; exit 1; }
+          # Gradle reads the PKCS12 signingConfig and signs the APK during assembleRelease.
+          gradle --no-daemon assembleRelease
 
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -f "$APK" || { echo "Signed Release APK was not produced"; exit 1; }
           BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
-          test -x "$BUILD_TOOLS/zipalign" || { echo "zipalign not found"; exit 1; }
-          test -x "$BUILD_TOOLS/apksigner" || { echo "apksigner not found"; exit 1; }
-
-          "$BUILD_TOOLS/zipalign" -f -v 4 "$UNSIGNED_APK" "$TMP/aligned.apk"
-          "$BUILD_TOOLS/apksigner" sign \
-            --key "$TMP/apk-key.pem" \
-            --cert "$TMP/apk-certificate.pem" \
-            --out app/build/outputs/apk/release/RPK-Builder-release-signed.apk \
-            "$TMP/aligned.apk"
-          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/RPK-Builder-release-signed.apk
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK"
+          mkdir -p dist
+          cp "$APK" dist/RPK-Builder-release-signed.apk
 
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
           name: RPK-Builder-release-signed
-          path: app/build/outputs/apk/release/RPK-Builder-release-signed.apk
+          path: dist/RPK-Builder-release-signed.apk
           if-no-files-found: error
           retention-days: 7
