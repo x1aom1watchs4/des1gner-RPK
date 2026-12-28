@@ -50,8 +50,9 @@ private fun BuilderScreen() {
     var status by remember {
         mutableStateOf("Укажите прямую HTTPS-ссылку на ZIP с проектом Xiaomi Vela JS.")
     }
-    val validUrl = projectUrl.trim().startsWith("https://") &&
-        projectUrl.trim().endsWith(".zip", ignoreCase = true)
+    val parsedProjectUrl = runCatching { Uri.parse(projectUrl.trim()) }.getOrNull()
+    val validUrl = parsedProjectUrl?.scheme == "https" &&
+        parsedProjectUrl.host != null && parsedProjectUrl.path?.endsWith(".zip", ignoreCase = true) == true
 
     Scaffold(
         topBar = {
