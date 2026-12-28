@@ -74,11 +74,15 @@ jobs:
             -passout "file:$TMP/store-password"
           chmod 600 "$TMP/android-signing.p12"
 
+          export ANDROID_SIGNING_STORE_FILE="$TMP/android-signing.p12"
+          export ANDROID_SIGNING_STORE_PASSWORD="$(cat "$TMP/store-password")"
+          export ANDROID_SIGNING_KEY_PASSWORD="$ANDROID_SIGNING_STORE_PASSWORD"
+          export ANDROID_SIGNING_KEY_ALIAS="rpkbuilder"
           {
-            echo "ANDROID_SIGNING_STORE_FILE=$TMP/android-signing.p12"
-            echo "ANDROID_SIGNING_STORE_PASSWORD=$(cat "$TMP/store-password")"
-            echo "ANDROID_SIGNING_KEY_PASSWORD=$(cat "$TMP/store-password")"
-            echo "ANDROID_SIGNING_KEY_ALIAS=rpkbuilder"
+            echo "ANDROID_SIGNING_STORE_FILE=$ANDROID_SIGNING_STORE_FILE"
+            echo "ANDROID_SIGNING_STORE_PASSWORD=$ANDROID_SIGNING_STORE_PASSWORD"
+            echo "ANDROID_SIGNING_KEY_PASSWORD=$ANDROID_SIGNING_KEY_PASSWORD"
+            echo "ANDROID_SIGNING_KEY_ALIAS=$ANDROID_SIGNING_KEY_ALIAS"
           } >> "$GITHUB_ENV"
 
           # Gradle reads the PKCS12 signingConfig and signs the APK during assembleRelease.
