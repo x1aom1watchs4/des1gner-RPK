@@ -140,8 +140,8 @@ private fun BuilderScreen() {
                         }
                     }
                     Text(
-                        if (mode == "Debug") "Debug запускает aiot build."
-                        else "Release запускает aiot release и требует сертификат и приватный ключ.",
+                        if (mode == "Debug") "Debug будет запускать aiot build после подключения AIoT-toolkit."
+                        else "Release будет запускать aiot release после подключения AIoT-toolkit и локальной подписи PEM.",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
@@ -189,7 +189,7 @@ private fun BuilderScreen() {
                         color = if (privateKeyPem.isBlank() || privateKeyLooksPem) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
                     )
                     Text(
-                        "Важно: поля пока работают только внутри экрана приложения. Передача ключа в GitHub Actions ещё не подключена. Не отправляйте приватный ключ в чат и не вставляйте его в публичные репозитории.",
+                        "Важно: поля пока хранятся только в памяти экрана и ещё не передаются локальному сборщику. Не отправляйте приватный ключ в чат и не публикуйте его.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
                     )
