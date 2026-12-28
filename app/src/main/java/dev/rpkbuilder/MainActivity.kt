@@ -46,7 +46,6 @@ private fun RpkBuilderTheme(content: @Composable () -> Unit) {
 @Composable
 private fun BuilderScreen() {
     val context = LocalContext.current
-    var projectUrl by remember { mutableStateOf("") }
     var selectedZipUri by remember { mutableStateOf<Uri?>(null) }
     var selectedZipName by remember { mutableStateOf<String?>(null) }
     var mode by remember { mutableStateOf("Debug") }
@@ -67,9 +66,6 @@ private fun BuilderScreen() {
             status = "Выбран архив: $selectedZipName. Архив пока не передаётся в сборщик."
         }
     }
-    val parsedProjectUrl = runCatching { Uri.parse(projectUrl.trim()) }.getOrNull()
-    val validUrl = parsedProjectUrl?.scheme == "https" &&
-        parsedProjectUrl.host != null && parsedProjectUrl.path?.endsWith(".zip", ignoreCase = true) == true
     val certificateLooksPem = certificatePem.contains("-----BEGIN CERTIFICATE-----") &&
         certificatePem.contains("-----END CERTIFICATE-----")
     val privateKeyLooksPem = privateKeyPem.contains("-----BEGIN ") &&
@@ -124,14 +120,6 @@ private fun BuilderScreen() {
                             selectedZipName = null
                         }) { Text("Убрать выбранный файл") }
                     }
-                    OutlinedTextField(
-                        value = projectUrl,
-                        onValueChange = { projectUrl = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Прямая HTTPS-ссылка на ZIP") },
-                        placeholder = { Text("https://example.com/project.zip") },
-                        singleLine = true
-                    )
                     Text(
                         "Архив должен содержать package.json и src/manifest.json. Локальная распаковка и запуск AIoT-toolkit будут подключены после проверки runtime.",
                         style = MaterialTheme.typography.bodySmall
