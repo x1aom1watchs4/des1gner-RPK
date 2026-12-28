@@ -67,7 +67,7 @@ private fun BuilderScreen() {
                         if (cursor.moveToFirst()) cursor.getString(0) else null
                     }
             }.getOrNull() ?: "Выбранный ZIP-файл"
-            status = "Выбран архив: $selectedZipName. Архив пока не передаётся в сборщик."
+            status = "Выбран архив: $selectedZipName. Его можно подготовить локально на телефоне."
         }
     }
     val certificateLooksPem = certificatePem.contains("-----BEGIN CERTIFICATE-----") &&
@@ -101,7 +101,7 @@ private fun BuilderScreen() {
         ) {
             Text("Соберите свой RPK", style = MaterialTheme.typography.headlineMedium)
             Text(
-                "Проверяем встроенный локальный Node.js runtime перед подключением AIoT-toolkit.",
+                "Локальная подготовка ZIP и PEM доступна. Поддержка запуска AIoT-toolkit проверяется отдельно.",
                 style = MaterialTheme.typography.bodyMedium
             )
 
@@ -125,7 +125,7 @@ private fun BuilderScreen() {
                         }) { Text("Убрать выбранный файл") }
                     }
                     Text(
-                        "Архив должен содержать package.json и src/manifest.json. Локальная распаковка и запуск AIoT-toolkit будут подключены после проверки runtime.",
+                        "Архив должен содержать package.json и src/manifest.json. Нажмите «Подготовить проект локально», чтобы проверить и распаковать его в закрытую папку приложения.",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
