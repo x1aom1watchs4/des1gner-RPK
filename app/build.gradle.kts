@@ -36,7 +36,7 @@ val prepareNodeMobile by tasks.registering {
             ZipInputStream(archive.inputStream().buffered()).use { zip ->
                 while (true) {
                     val entry = zip.nextEntry ?: break
-                    val normalized = entry.name.replace('\\\\', '/').trimStart('/')
+                    val normalized = entry.name.replace('\\', '/').trimStart('/')
                     val marker = listOf("bin/", "include/").firstOrNull { normalized.contains(it) }
                     if (marker != null) {
                         val relative = normalized.substring(normalized.indexOf(marker))
