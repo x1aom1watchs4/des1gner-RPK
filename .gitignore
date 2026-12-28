@@ -1,0 +1,13 @@
+# Private signing material
+*.pem
+*.p12
+*.jks
+sign/
+# Generated artifacts
+.gradle/
+**/build/
+**/dist/
+*.rpk
+local.properties
+.idea/
+.DS_Store
