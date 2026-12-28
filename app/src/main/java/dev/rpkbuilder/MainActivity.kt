@@ -1,11 +1,10 @@
 package dev.rpkbuilder
 
-import android.content.Intent
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,9 +24,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import android.widget.Toast
-
-private const val ACTIONS_URL =
-    "https://github.com/x1aom1watchs4/des1gner-RPK/actions/workflows/rpk-builder.yml"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -57,9 +53,8 @@ private fun BuilderScreen() {
     var certificatePem by remember { mutableStateOf("") }
     var privateKeyPem by remember { mutableStateOf("") }
     var showPrivateKey by remember { mutableStateOf(false) }
-    var status by remember {
-        mutableStateOf("Укажите ZIP-проект и параметры сборки.")
-    }
+    var status by remember { mutableStateOf("Выберите ZIP-проект для локальной сборки.") }
+    var runtimeStatus by remember { mutableStateOf("Node.js Mobile runtime ещё не проверен.") }
     val zipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             selectedZipUri = uri
@@ -69,7 +64,7 @@ private fun BuilderScreen() {
                         if (cursor.moveToFirst()) cursor.getString(0) else null
                     }
             }.getOrNull() ?: "Выбранный ZIP-файл"
-            status = "Выбран архив: $selectedZipName. Для передачи архива в удалённую сборку ещё требуется загрузка."
+            status = "Выбран архив: $selectedZipName. Архив пока не передаётся в сборщик."
         }
     }
     val parsedProjectUrl = runCatching { Uri.parse(projectUrl.trim()) }.getOrNull()
@@ -106,7 +101,7 @@ private fun BuilderScreen() {
         ) {
             Text("Соберите свой RPK", style = MaterialTheme.typography.headlineMedium)
             Text(
-                "Сборка выполняется в GitHub Actions с помощью Xiaomi AIoT-toolkit.",
+                "Проверяем встроенный локальный Node.js runtime перед подключением AIoT-toolkit.",
                 style = MaterialTheme.typography.bodyMedium
             )
 
@@ -138,7 +133,7 @@ private fun BuilderScreen() {
                         singleLine = true
                     )
                     Text(
-                        "Архив должен содержать package.json и src/manifest.json. Выбор ZIP работает, но передача выбранного файла в GitHub Actions пока не подключена; удалённая сборка по-прежнему принимает HTTPS-ссылку.",
+                        "Архив должен содержать package.json и src/manifest.json. Локальная распаковка и запуск AIoT-toolkit будут подключены после проверки runtime.",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
@@ -215,23 +210,28 @@ private fun BuilderScreen() {
 
             Button(
                 onClick = {
-                    val clipboard = context.getSystemService(ClipboardManager::class.java)
-                    clipboard.setPrimaryClip(ClipData.newPlainText("ZIP URL", projectUrl.trim()))
-                    status = "Ссылка на ZIP скопирована. Откройте GitHub Actions и запустите workflow в режиме $mode. Выбранный локальный ZIP и PEM-поля пока не передаются в workflow."
-                    Toast.makeText(context, "Ссылка на ZIP скопирована", Toast.LENGTH_SHORT).show()
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ACTIONS_URL)))
+                    runtimeStatus = "Запускается встроенный Node.js Mobile..."
+                    NodeMobileRuntime.runProbe(context) { result ->
+                        Handler(Looper.getMainLooper()).post {
+                            runtimeStatus = result.fold(
+                                onSuccess = { "Node.js Mobile работает. Следующий этап — проверить AIoT-toolkit 2.0.5." },
+                                onFailure = { "Ошибка Node.js Mobile: ${it.message ?: "неизвестная ошибка"}" }
+                            )
+                        }
+                    }
                 },
-                enabled = validUrl,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Открыть GitHub Actions")
+                Text("Проверить локальный Node.js")
             }
+            Text(runtimeStatus, style = MaterialTheme.typography.bodySmall)
+
 
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
                 Text(status, modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
             }
             Text(
-                "AIoT-toolkit предназначен для Xiaomi Vela JS-приложений. Поддержка конкретной модели часов зависит от формата прошивки и проекта.",
+                "AIoT-toolkit предназначен для Xiaomi Vela JS-приложений. Сейчас проверяется только Node.js runtime, а не сборка RPK.",
                 style = MaterialTheme.typography.bodySmall
             )
         }
