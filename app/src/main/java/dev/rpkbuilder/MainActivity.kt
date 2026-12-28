@@ -18,6 +18,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import android.widget.Toast
 
@@ -47,12 +49,20 @@ private fun BuilderScreen() {
     val context = LocalContext.current
     var projectUrl by remember { mutableStateOf("") }
     var mode by remember { mutableStateOf("Debug") }
+    var certificatePem by remember { mutableStateOf("") }
+    var privateKeyPem by remember { mutableStateOf("") }
+    var showPrivateKey by remember { mutableStateOf(false) }
     var status by remember {
-        mutableStateOf("Укажите прямую HTTPS-ссылку на ZIP с проектом Xiaomi Vela JS.")
+        mutableStateOf("Укажите ZIP-проект и параметры сборки.")
     }
     val parsedProjectUrl = runCatching { Uri.parse(projectUrl.trim()) }.getOrNull()
     val validUrl = parsedProjectUrl?.scheme == "https" &&
         parsedProjectUrl.host != null && parsedProjectUrl.path?.endsWith(".zip", ignoreCase = true) == true
+    val certificateLooksPem = certificatePem.contains("-----BEGIN CERTIFICATE-----") &&
+        certificatePem.contains("-----END CERTIFICATE-----")
+    val privateKeyLooksPem = privateKeyPem.contains("-----BEGIN ") &&
+        privateKeyPem.contains("PRIVATE KEY-----") &&
+        privateKeyPem.contains("-----END ")
 
     Scaffold(
         topBar = {
@@ -79,7 +89,7 @@ private fun BuilderScreen() {
         ) {
             Text("Соберите свой RPK", style = MaterialTheme.typography.headlineMedium)
             Text(
-                "Сборка выполняется в GitHub Actions с помощью официального Xiaomi AIoT-toolkit.",
+                "Сборка выполняется в GitHub Actions с помощью Xiaomi AIoT-toolkit.",
                 style = MaterialTheme.typography.bodyMedium
             )
 
@@ -96,7 +106,7 @@ private fun BuilderScreen() {
                         singleLine = true
                     )
                     Text(
-                        "Архив должен содержать package.json и src/manifest.json. Сейчас Actions принимает ZIP по ссылке, а не загружает локальный файл с телефона.",
+                        "Архив должен содержать package.json и src/manifest.json. Локальный выбор ZIP пока не подключён.",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
@@ -116,8 +126,57 @@ private fun BuilderScreen() {
                     }
                     Text(
                         if (mode == "Debug") "Debug запускает aiot build."
-                        else "Release запускает aiot release. Для подписи администратор репозитория должен добавить PEM как защищённые GitHub Environment Secrets.",
+                        else "Release запускает aiot release и требует сертификат и приватный ключ.",
                         style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+
+            ElevatedCard {
+                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(Icons.Default.Security, null, tint = MaterialTheme.colorScheme.primary)
+                    Text("Подпись RPK · PEM", style = MaterialTheme.typography.titleLarge)
+                    OutlinedTextField(
+                        value = certificatePem,
+                        onValueChange = { certificatePem = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Сертификат PEM") },
+                        placeholder = { Text("-----BEGIN CERTIFICATE-----") },
+                        minLines = 4,
+                        maxLines = 8
+                    )
+                    Text(
+                        if (certificatePem.isBlank()) "Вставьте содержимое файла сертификата."
+                        else if (certificateLooksPem) "Формат PEM похож на правильный."
+                        else "Не найден полный блок BEGIN/END CERTIFICATE.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (certificatePem.isBlank() || certificateLooksPem) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
+                    )
+                    OutlinedTextField(
+                        value = privateKeyPem,
+                        onValueChange = { privateKeyPem = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Приватный ключ PEM") },
+                        placeholder = { Text("-----BEGIN PRIVATE KEY-----") },
+                        visualTransformation = if (showPrivateKey) VisualTransformation.None else PasswordVisualTransformation(),
+                        minLines = 4,
+                        maxLines = 8
+                    )
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Checkbox(checked = showPrivateKey, onCheckedChange = { showPrivateKey = it })
+                        Text("Показать приватный ключ")
+                    }
+                    Text(
+                        if (privateKeyPem.isBlank()) "Вставьте содержимое файла приватного ключа."
+                        else if (privateKeyLooksPem) "Блок приватного ключа PEM распознан."
+                        else "Проверьте заголовок и окончание PEM-ключа.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (privateKeyPem.isBlank() || privateKeyLooksPem) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
+                    )
+                    Text(
+                        "Важно: поля пока работают только внутри экрана приложения. Передача ключа в GitHub Actions ещё не подключена. Не отправляйте приватный ключ в чат и не вставляйте его в публичные репозитории.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
                     )
                 }
             }
@@ -126,7 +185,7 @@ private fun BuilderScreen() {
                 onClick = {
                     val clipboard = context.getSystemService(ClipboardManager::class.java)
                     clipboard.setPrimaryClip(ClipData.newPlainText("ZIP URL", projectUrl.trim()))
-                    status = "Ссылка на ZIP скопирована. В GitHub Actions выберите режим $mode, вставьте ссылку и запустите workflow."
+                    status = "Ссылка на ZIP скопирована. Откройте GitHub Actions и запустите workflow в режиме $mode. Введённые PEM-поля пока не передаются в workflow."
                     Toast.makeText(context, "Ссылка на ZIP скопирована", Toast.LENGTH_SHORT).show()
                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ACTIONS_URL)))
                 },
@@ -140,7 +199,7 @@ private fun BuilderScreen() {
                 Text(status, modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
             }
             Text(
-                "AIoT-toolkit собирает Xiaomi Vela JS-приложения. Это не универсальный формат для всех поколений Mi Band и Redmi Watch. Запускайте Release только для доверенных исходников.",
+                "AIoT-toolkit предназначен для Xiaomi Vela JS-приложений. Поддержка конкретной модели часов зависит от формата прошивки и проекта.",
                 style = MaterialTheme.typography.bodySmall
             )
         }
