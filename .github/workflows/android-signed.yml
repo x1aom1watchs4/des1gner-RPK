@@ -1,6 +1,8 @@
 name: Build and sign Android APK (PEM)
 
 on:
+  push:
+    branches: [ main, master ]
   workflow_dispatch:
 
 permissions:
@@ -37,8 +39,8 @@ jobs:
           set -euo pipefail
           test -n "$APK_CERTIFICATE_PEM" || { echo "Missing RPK_CERTIFICATE_PEM in release-signing environment"; exit 1; }
           test -n "$APK_PRIVATE_KEY_PEM" || { echo "Missing RPK_PRIVATE_KEY_PEM in release-signing environment"; exit 1; }
-          printf '%s\n' "$APK_CERTIFICATE_PEM" > "$RUNNER_TEMP/certificate.pem"
-          printf '%s\n' "$APK_PRIVATE_KEY_PEM" > "$RUNNER_TEMP/private-key.pem"
+          printf '%s\\n' "$APK_CERTIFICATE_PEM" > "$RUNNER_TEMP/certificate.pem"
+          printf '%s\\n' "$APK_PRIVATE_KEY_PEM" > "$RUNNER_TEMP/private-key.pem"
           chmod 600 "$RUNNER_TEMP/certificate.pem" "$RUNNER_TEMP/private-key.pem"
 
           UNSIGNED_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
