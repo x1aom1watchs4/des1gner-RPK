@@ -14,10 +14,23 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - name: Inspect exact toolkit package metadata and archive
+      - name: Inspect toolkit and direct packager API
+        shell: bash
         run: |
-          npm view aiot-toolkit@2.0.5 version bin main exports dependencies --json
-          npm pack aiot-toolkit@2.0.5 --json > pack.json
-          cat pack.json
-          TARBALL=$(node -p "require('./pack.json')[0].filename")
-          tar -tzf "$TARBALL" | head -250
+          set -euo pipefail
+          npm view aiot-toolkit@2.0.5 version bin main dependencies --json
+          npm pack aiot-toolkit@2.0.5 --json > toolkit-pack.json
+          mkdir toolkit && tar -xzf "$(node -p "require('./toolkit-pack.json')[0].filename")" -C toolkit
+          echo "=== CLI entry and public exports ==="
+          sed -n '1,260p' toolkit/package/lib/bin.js
+          sed -n '1,240p' toolkit/package/lib/index.js
+          echo "=== toolkit package metadata ==="
+          cat toolkit/package/package.json
+          npm pack @aiot-toolkit/aiotpack@2.0.5 --json > packer-pack.json
+          mkdir packer && tar -xzf "$(node -p "require('./packer-pack.json')[0].filename")" -C packer
+          echo "=== packer package metadata ==="
+          cat packer/package/package.json
+          echo "=== Vela compiler and pipeline source references ==="
+          grep -RniE "class .*Vela|compile\(|certificate|private\.pem|rpk|dist" packer/package/lib --include='*.js' | head -300
+          echo "=== package file list ==="
+          find packer/package/lib -type f -name '*.js' | sort | head -200
