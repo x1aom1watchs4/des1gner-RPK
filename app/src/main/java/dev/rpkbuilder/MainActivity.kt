@@ -193,7 +193,7 @@ private fun BuilderScreen() {
                         color = if (privateKeyPem.isBlank() || privateKeyLooksPem) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
                     )
                     Text(
-                        "Важно: поля пока хранятся только в памяти экрана и ещё не передаются локальному сборщику. Не отправляйте приватный ключ в чат и не публикуйте его.",
+                        "После нажатия «Подготовить проект» PEM-файлы копируются только в закрытую папку приложения. Они не отправляются на сервер. Не отправляйте приватный ключ в чат и не публикуйте его.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
                     )
@@ -261,7 +261,7 @@ private fun BuilderScreen() {
                 Text(status, modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
             }
             Text(
-                "AIoT-toolkit предназначен для Xiaomi Vela JS-приложений. Сейчас проверяется только Node.js runtime, а не сборка RPK.",
+                "ZIP-проект и PEM теперь можно подготовить локально. Сам запуск AIoT-toolkit и создание RPK на Android ещё не подключены.",
                 style = MaterialTheme.typography.bodySmall
             )
         }
