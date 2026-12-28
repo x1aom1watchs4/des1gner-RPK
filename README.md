@@ -46,3 +46,10 @@ AIoT-toolkit 2.0.5 packages Xiaomi Vela JS `.ux` applications. It is not a unive
 - Xiaomi project structure: https://iot.mi.com/vela/quickapp/en/guide/start/project-overview.html
 - Xiaomi build parameters: https://iot.mi.com/vela/quickapp/en/guide/start/toolkit-params.html
 - npm package: https://www.npmjs.com/package/aiot-toolkit
+
+## Local Android runtime experiment
+
+- The app now embeds the Node.js Mobile 18.20.4 Android shared library at APK build time and includes a small runtime smoke-test button.
+- The smoke test is only a Node.js runtime check. It does **not** yet execute `aiot-toolkit`, import the selected ZIP, or create an RPK.
+- AIoT-toolkit 2.0.5 compatibility is still under investigation because Node.js Mobile does not support every desktop Node.js API. In particular, CLI dependencies that rely on process spawning or platform-specific binaries need separate verification.
+- The runtime library is downloaded from the upstream Node.js Mobile release during the Android build; its binaries are not committed to this repository.
