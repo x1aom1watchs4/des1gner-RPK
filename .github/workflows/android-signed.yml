@@ -44,17 +44,17 @@ jobs:
           test -n "$RPK_CERTIFICATE_PEM" || { echo "Missing RPK_CERTIFICATE_PEM in release-signing environment"; exit 1; }
           test -n "$RPK_PRIVATE_KEY_PEM" || { echo "Missing RPK_PRIVATE_KEY_PEM in release-signing environment"; exit 1; }
 
-          printf '%s\\n' "$RPK_CERTIFICATE_PEM" > "$TMP/certificate.pem"
-          printf '%s\\n' "$RPK_PRIVATE_KEY_PEM" > "$TMP/private-key.pem"
+          printf '%s\n' "$RPK_CERTIFICATE_PEM" > "$TMP/certificate.pem"
+          printf '%s\n' "$RPK_PRIVATE_KEY_PEM" > "$TMP/private-key.pem"
           chmod 600 "$TMP/certificate.pem" "$TMP/private-key.pem"
           unset RPK_CERTIFICATE_PEM RPK_PRIVATE_KEY_PEM
 
           # Validate both PEM files and ensure the public keys match.
           openssl x509 -in "$TMP/certificate.pem" -noout
           openssl pkey -in "$TMP/private-key.pem" -noout
-          openssl x509 -in "$TMP/certificate.pem" -pubkey -noout \\
+          openssl x509 -in "$TMP/certificate.pem" -pubkey -noout \
             | openssl pkey -pubin -outform DER > "$TMP/cert-public.der"
-          openssl pkey -in "$TMP/private-key.pem" -pubout -outform DER \\
+          openssl pkey -in "$TMP/private-key.pem" -pubout -outform DER \
             > "$TMP/key-public.der"
           cmp -s "$TMP/cert-public.der" "$TMP/key-public.der" || {
             echo "Certificate and private key do not match"
@@ -65,11 +65,12 @@ jobs:
           # Ephemeral PKCS12, following the proven Gradle signing flow in Gemitron-ai.
           openssl rand -hex 32 > "$TMP/store-password"
           chmod 600 "$TMP/store-password"
-          openssl pkcs12 -export \\
-            -in "$TMP/certificate.pem" \\
-            -inkey "$TMP/private-key.pem" \\
-            -name rpkbuilder \\
-            -out "$TMP/android-signing.p12" \\
+          echo "::add-mask::$(cat "$TMP/store-password")"
+          openssl pkcs12 -export \
+            -in "$TMP/certificate.pem" \
+            -inkey "$TMP/private-key.pem" \
+            -name rpkbuilder \
+            -out "$TMP/android-signing.p12" \
             -passout "file:$TMP/store-password"
           chmod 600 "$TMP/android-signing.p12"
 
